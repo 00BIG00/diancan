@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# IDE
+.idea/
+
+# Database
+*.db
+
+# Generated reports
+*.docx
+*.pdf
+*.doc
+
+# Temp files
+~$*
+_template_export.txt

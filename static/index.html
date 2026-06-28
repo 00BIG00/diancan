@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>餐厅自助点餐系统</title>
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<style>
+:root { --primary: #e74c3c; --primary2: #07c160; --bg: #f5f5f5; --card: #fff; --text: #333; --muted: #999; }
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family: 'PingFang SC','Microsoft YaHei',sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+.header { background:var(--primary); color:#fff; padding:12px 16px; text-align:center; font-size:18px; font-weight:bold; }
+.tabs { display:flex; background:#fff; border-bottom:2px solid #eee; position:sticky; top:0; z-index:10; }
+.tabs button { flex:1; padding:12px; border:none; background:none; font-size:15px; cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-2px; transition:.2s; }
+.tabs button.active { color:var(--primary); border-bottom-color:var(--primary); font-weight:bold; }
+.container { max-width:800px; margin:0 auto; padding:12px; }
+
+/* ---- 点餐端 ---- */
+.cat-bar { display:flex; gap:8px; overflow-x:auto; padding:4px 0 10px; scrollbar-width:none; }
+.cat-bar::-webkit-scrollbar { display:none; }
+.cat-bar button { flex-shrink:0; padding:6px 16px; border-radius:20px; border:1px solid #ddd; background:#fff; cursor:pointer; font-size:13px; white-space:nowrap; }
+.cat-bar button.active { background:var(--primary); color:#fff; border-color:var(--primary); }
+.dish-list { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.dish-card { background:#fff; border-radius:10px; padding:14px; box-shadow:0 1px 4px rgba(0,0,0,.08); display:flex; flex-direction:column; gap:6px; position:relative; overflow:hidden; }
+.dish-card .name { font-weight:bold; font-size:15px; }
+.dish-card .price { color:var(--primary); font-size:17px; font-weight:bold; }
+.dish-card .price::before { content:'¥'; font-size:12px; }
+.dish-card .btn-add { align-self:flex-end; padding:6px 18px; border-radius:16px; border:none; background:var(--primary); color:#fff; cursor:pointer; font-size:13px; }
+.dish-card .btn-add:active { opacity:.8; }
+
+/* 购物车悬浮栏 */
+.cart-bar { position:fixed; bottom:0; left:0; right:0; background:#fff; border-top:2px solid #eee; padding:10px 16px; display:flex; align-items:center; justify-content:space-between; z-index:20; max-width:800px; margin:0 auto; }
+.cart-bar .total { font-size:17px; font-weight:bold; color:var(--primary); }
+.cart-bar .submit { padding:9px 28px; border-radius:20px; border:none; background:var(--primary); color:#fff; font-size:15px; font-weight:bold; cursor:pointer; }
+.cart-badge { background:var(--primary); color:#fff; border-radius:50%; width:20px; height:20px; display:inline-flex; align-items:center; justify-content:center; font-size:11px; vertical-align:middle; margin-left:2px; }
+
+/* 遮罩通用 */
+.overlay { position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,.5); z-index:30; display:flex; align-items:center; justify-content:center; }
+.overlay.bottom { align-items:flex-end; }
+
+/* ---- 购物车弹窗（底部上拉）---- */
+.cart-popup { background:#fff; border-radius:16px 16px 0 0; width:100%; max-width:800px; max-height:75vh; overflow-y:auto; padding:16px; animation:slideUp .25s ease; }
+@keyframes slideUp { from{transform:translateY(100%)} to{transform:translateY(0)} }
+.cart-popup .item { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid #f0f0f0; }
+.cart-popup .qty { display:flex; align-items:center; gap:8px; }
+.cart-popup .qty button { width:26px; height:26px; border-radius:50%; border:1px solid #ddd; background:#fff; cursor:pointer; font-size:16px; line-height:24px; text-align:center; }
+.cart-popup .qty button:active { background:#f0f0f0; }
+.table-input { margin:12px 0; }
+.table-input label { font-size:13px; color:var(--muted); margin-bottom:4px; display:block; }
+.table-input input { width:100%; padding:10px; border:1px solid #ddd; border-radius:8px; font-size:15px; }
+
+/* ---- 支付弹窗（居中）---- */
+.pay-popup { background:#fff; border-radius:12px; width:90%; max-width:400px; padding:0; overflow:hidden; animation:fadeIn .2s ease; }
+@keyframes fadeIn { from{opacity:0;transform:scale(.95)} to{opacity:1;transform:scale(1)} }
+.pay-header { background:#f9f9f9; padding:16px; text-align:center; border-bottom:1px solid #eee; position:relative; }
+.pay-header .close-btn { position:absolute; right:12px; top:12px; width:28px; height:28px; border-radius:50%; border:none; background:#ddd; font-size:16px; cursor:pointer; line-height:26px; }
+.pay-summary { padding:16px; }
+.pay-summary .row { display:flex; justify-content:space-between; padding:6px 0; font-size:14px; }
+.pay-summary .row.total { font-size:18px; font-weight:bold; border-top:1px solid #eee; margin-top:6px; padding-top:10px; color:var(--primary); }
+.pay-methods { padding:0 16px 16px; }
+.pay-methods .label { font-size:13px; color:var(--muted); margin-bottom:8px; }
+.pay-method { display:flex; align-items:center; gap:10px; padding:12px; border:2px solid #eee; border-radius:8px; margin-bottom:8px; cursor:pointer; font-size:15px; }
+.pay-method.checked { border-color:var(--primary2); background:#f0fff5; }
+.pay-method .icon { font-size:24px; }
+.pay-method .check { margin-left:auto; color:var(--primary2); font-weight:bold; font-size:20px; }
+.btn-pay { display:block; width:calc(100% - 32px); margin:0 16px 16px; padding:12px; border:none; border-radius:8px; background:var(--primary2); color:#fff; font-size:17px; font-weight:bold; cursor:pointer; }
+.btn-pay:disabled { background:#ccc; cursor:not-allowed; }
+
+/* 支付处理动画 */
+.pay-processing { text-align:center; padding:30px 16px; }
+.spinner { width:48px; height:48px; border:4px solid #eee; border-top-color:var(--primary2); border-radius:50%; animation:spin .8s linear infinite; margin:0 auto 16px; }
+@keyframes spin { to {transform:rotate(360deg)} }
+.pay-processing .text { font-size:16px; color:#666; }
+.pay-processing .amount { font-size:24px; font-weight:bold; color:var(--primary); margin:8px 0; }
+
+/* 支付成功 */
+.pay-success { text-align:center; padding:30px 16px; }
+.pay-success .icon-success { width:64px; height:64px; border-radius:50%; background:var(--primary2); color:#fff; font-size:36px; line-height:64px; margin:0 auto 16px; }
+.pay-success .title { font-size:20px; font-weight:bold; margin-bottom:8px; }
+.pay-success .order-no { font-size:16px; color:var(--primary); font-weight:bold; margin:8px 0; }
+.pay-success .hint { font-size:13px; color:var(--muted); margin:12px 0; }
+.btn-done { padding:10px 40px; border:none; border-radius:20px; background:var(--primary2); color:#fff; font-size:16px; cursor:pointer; margin-top:8px; }
+
+/* ---- 后厨端 ---- */
+.order-card { background:#fff; border-radius:10px; padding:14px; margin-bottom:10px; box-shadow:0 1px 4px rgba(0,0,0,.08); border-left:4px solid transparent; }
+.order-card.border-pending { border-left-color:#ffc107; }
+.order-card.border-cooking { border-left-color:#007bff; }
+.order-card.border-done { border-left-color:#28a745; }
+.order-card .head { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+.order-card .status { padding:3px 12px; border-radius:12px; font-size:12px; font-weight:bold; }
+.status-pending { background:#fff3cd; color:#856404; }
+.status-cooking { background:#cce5ff; color:#004085; }
+.status-done { background:#d4edda; color:#155724; }
+.order-card .items { font-size:13px; color:#666; line-height:1.6; }
+.order-card .btn-row { display:flex; gap:8px; margin-top:10px; }
+.order-card .btn-row button { padding:6px 18px; border-radius:14px; border:none; cursor:pointer; font-size:13px; font-weight:bold; }
+.btn-cook { background:#007bff; color:#fff; }
+.btn-done { background:#28a745; color:#fff; }
+.btn-cook:active,.btn-done:active { opacity:.8; }
+.filter-bar { display:flex; gap:8px; margin-bottom:10px; }
+.filter-bar button { padding:6px 16px; border-radius:14px; border:1px solid #ddd; background:#fff; font-size:13px; cursor:pointer; }
+.filter-bar button.active { background:var(--primary); color:#fff; border-color:var(--primary); }
+.new-order-badge { display:inline-block; width:8px; height:8px; background:#ff4444; border-radius:50%; margin-left:4px; vertical-align:middle; animation:blink .6s infinite; }
+@keyframes blink { 50%{opacity:.3} }
+
+/* ---- 管理端 ---- */
+.form-row { display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
+.form-row input, .form-row select { padding:8px; border:1px solid #ddd; border-radius:6px; font-size:14px; }
+.form-row input[type="text"] { flex:1; min-width:120px; }
+.form-row input[type="number"] { width:90px; }
+.btn { padding:8px 18px; border:none; border-radius:6px; cursor:pointer; font-size:14px; }
+.btn-primary { background:var(--primary); color:#fff; }
+.btn-sm { padding:4px 12px; font-size:12px; border-radius:4px; }
+.table-wrap { overflow-x:auto; }
+table { width:100%; border-collapse:collapse; font-size:13px; }
+th,td { padding:8px; text-align:left; border-bottom:1px solid #eee; }
+th { font-weight:bold; background:#fafafa; }
+.empty { text-align:center; color:var(--muted); padding:50px 0; }
+.empty .icon { font-size:48px; margin-bottom:10px; }
+.card { background:var(--card); border-radius:10px; padding:14px; margin-bottom:10px; box-shadow:0 1px 4px rgba(0,0,0,.08); }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="header">🍽️ 餐厅自助点餐系统</div>
+  <div class="tabs">
+    <button v-for="t in tabs" :key="t.key" :class="{active: tab===t.key}" @click="switchTab(t.key)">{{t.label}}</button>
+  </div>
+
+  <div class="container" :style="{paddingBottom: tab==='order'&&cart.length?'80px':'12px'}">
+
+    <!-- ==================== 一、点餐端 ==================== -->
+    <div v-if="tab==='order'">
+      <!-- 分类 -->
+      <div class="cat-bar">
+        <button :class="{active: activeCat===''}" @click="activeCat=''">全部</button>
+        <button v-for="c in categories" :class="{active: activeCat===c}" @click="activeCat=c">{{c}}</button>
+      </div>
+      <!-- 菜品网格 -->
+      <div class="dish-list" v-if="filteredDishes.length">
+        <div class="dish-card" v-for="d in filteredDishes">
+          <div class="name">{{d.name}}</div>
+          <div class="price">{{d.price.toFixed(2)}}</div>
+          <button class="btn-add" @click="addToCart(d)">＋ 加入</button>
+        </div>
+      </div>
+      <div class="empty" v-else><div class="icon">📋</div>暂无菜品</div>
+    </div>
+
+    <!-- ==================== 二、后厨端 ==================== -->
+    <div v-if="tab==='kitchen'">
+      <div class="filter-bar">
+        <button :class="{active: kitchenFilter===''}" @click="kitchenFilter=''">全部</button>
+        <button :class="{active: kitchenFilter==='pending'}" @click="kitchenFilter='pending'">
+          待处理 ({{stats.pending}})<span v-if="stats.pending" class="new-order-badge"></span>
+        </button>
+        <button :class="{active: kitchenFilter==='cooking'}" @click="kitchenFilter='cooking'">制作中 ({{stats.cooking}})</button>
+        <button :class="{active: kitchenFilter==='done'}" @click="kitchenFilter='done'">已完成</button>
+      </div>
+
+      <div v-if="filteredKitchenOrders.length">
+        <div class="order-card" :class="'border-'+o.status" v-for="o in filteredKitchenOrders">
+          <div class="head">
+            <strong>#{{o.id}} 桌号: {{o.table_no}}</strong>
+            <span :class="'status status-'+o.status">{{statusLabel(o.status)}}</span>
+          </div>
+          <div class="items">
+            <div v-for="item in o.items">{{item.dish_name}} ×{{item.quantity}} <span style="float:right">¥{{(item.price*item.quantity).toFixed(2)}}</span></div>
+          </div>
+          <div style="color:#999;font-size:12px;margin-top:6px">{{o.created_at}}</div>
+          <div class="btn-row" v-if="o.status!=='done'">
+            <button class="btn-cook" v-if="o.status==='pending'" @click="setStatus(o.id,'cooking')">🔪 开始制作</button>
+            <button class="btn-done" v-if="o.status==='cooking'" @click="setStatus(o.id,'done')">✅ 出餐完成</button>
+          </div>
+        </div>
+      </div>
+      <div class="empty" v-else><div class="icon">🍳</div>暂无订单</div>
+    </div>
+
+    <!-- ==================== 三、管理端 ==================== -->
+    <div v-if="tab==='admin'">
+      <div class="card">
+        <h3 style="margin-bottom:10px">{{editingId?'编辑菜品':'新增菜品'}}</h3>
+        <div class="form-row">
+          <input type="text" v-model="form.name" placeholder="菜品名称">
+          <input type="number" v-model.number="form.price" placeholder="价格" step="0.01" min="0">
+          <select v-model="form.category">
+            <option v-for="c in allCats" :value="c">{{c}}</option>
+          </select>
+          <button class="btn btn-primary" @click="editingId?updateDish():createDish()">{{editingId?'更新':'添加'}}</button>
+          <button class="btn" v-if="editingId" @click="resetForm">取消</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3 style="margin-bottom:10px">菜品列表 ({{allDishes.length}})</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>ID</th><th>名称</th><th>价格</th><th>分类</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr v-for="d in allDishes">
+                <td>{{d.id}}</td><td>{{d.name}}</td><td>¥{{d.price.toFixed(2)}}</td><td>{{d.category}}</td>
+                <td><span :style="{color:d.is_available?'#28a745':'#999'}">{{d.is_available?'上架':'已下架'}}</span></td>
+                <td>
+                  <button class="btn btn-sm btn-primary" style="margin-right:4px" @click="editDish(d)">编辑</button>
+                  <button class="btn btn-sm" style="background:#999;color:#fff" @click="delDish(d.id)">下架</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /container -->
+
+  <!-- ============ 购物车悬浮栏（点餐端） ============ -->
+  <div v-if="tab==='order' && cart.length" class="cart-bar">
+    <div @click="showCart=true" style="cursor:pointer">
+      🛒 <span class="cart-badge">{{cartCount}}</span> | <span class="total">¥{{cartTotal.toFixed(2)}}</span>
+    </div>
+    <button class="submit" @click="showCart=true">去结算</button>
+  </div>
+
+  <!-- ============ 购物车弹窗 ============ -->
+  <div v-if="showCart" class="overlay bottom" @click.self="showCart=false">
+    <div class="cart-popup">
+      <h3 style="margin-bottom:10px">🛒 购物车</h3>
+      <div v-if="!cart.length" class="empty">购物车是空的</div>
+      <div class="item" v-for="(ci,idx) in cart">
+        <div style="flex:1">
+          <strong>{{ci.name}}</strong><br>
+          <span style="color:var(--muted);font-size:12px">¥{{ci.price.toFixed(2)}}/份</span>
+        </div>
+        <div class="qty">
+          <button @click="changeQty(idx,-1)">−</button>
+          <span style="min-width:20px;text-align:center">{{ci.quantity}}</span>
+          <button @click="changeQty(idx,1)">＋</button>
+        </div>
+        <div style="color:var(--primary);font-weight:bold;width:60px;text-align:right">¥{{(ci.price*ci.quantity).toFixed(2)}}</div>
+      </div>
+      <div class="table-input" v-if="cart.length">
+        <label>桌号</label>
+        <input type="text" v-model="tableNo" placeholder="如 A1、B3">
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px" v-if="cart.length">
+        <button class="btn" style="flex:1;background:#eee" @click="showCart=false">继续点餐</button>
+        <button class="btn btn-primary" style="flex:1" @click="goPay" :disabled="!tableNo.trim()">
+          去支付 ¥{{cartTotal.toFixed(2)}}
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 支付弹窗 ============ -->
+  <div v-if="payStep" class="overlay" @click.self="cancelPay">
+    <div class="pay-popup">
+
+      <!-- 步骤1: 选择支付方式 -->
+      <template v-if="payStep==='choose'">
+        <div class="pay-header">
+          <button class="close-btn" @click="cancelPay">✕</button>
+          💳 确认支付
+        </div>
+        <div class="pay-summary">
+          <div class="row"><span>桌号</span><span>{{tableNo}}</span></div>
+          <div class="row"><span>菜品数量</span><span>{{cartCount}} 件</span></div>
+          <div class="row total"><span>应付金额</span><span>¥{{cartTotal.toFixed(2)}}</span></div>
+        </div>
+        <div class="pay-methods">
+          <div class="label">选择支付方式</div>
+          <div class="pay-method" :class="{checked:payMethod==='wechat'}" @click="payMethod='wechat'">
+            <span class="icon">💚</span> 微信支付
+            <span class="check" v-if="payMethod==='wechat'">✓</span>
+          </div>
+          <div class="pay-method" :class="{checked:payMethod==='alipay'}" @click="payMethod='alipay'">
+            <span class="icon">💙</span> 支付宝
+            <span class="check" v-if="payMethod==='alipay'">✓</span>
+          </div>
+          <div class="pay-method" :class="{checked:payMethod==='card'}" @click="payMethod='card'">
+            <span class="icon">💛</span> 银行卡
+            <span class="check" v-if="payMethod==='card'">✓</span>
+          </div>
+        </div>
+        <button class="btn-pay" :disabled="!payMethod" @click="startPay">
+          💰 确认支付 ¥{{cartTotal.toFixed(2)}}
+        </button>
+      </template>
+
+      <!-- 步骤2: 支付处理中 -->
+      <template v-if="payStep==='processing'">
+        <div class="pay-processing">
+          <div class="spinner"></div>
+          <div class="amount">¥{{cartTotal.toFixed(2)}}</div>
+          <div class="text">{{payMethodLabel}}支付中...</div>
+          <div style="color:var(--muted);font-size:12px;margin-top:8px">请稍候，正在连接支付网关</div>
+        </div>
+      </template>
+
+      <!-- 步骤3: 支付成功 -->
+      <template v-if="payStep==='success'">
+        <div class="pay-success">
+          <div class="icon-success">✓</div>
+          <div class="title">支付成功！</div>
+          <div class="order-no">订单号 #{{lastOrderId}}</div>
+          <div style="font-size:14px;color:var(--text)">桌号: {{lastTableNo}}</div>
+          <div class="hint">后厨已收到订单，请耐心等待</div>
+          <button class="btn-done" @click="finishPay">完 成</button>
+        </div>
+      </template>
+
+    </div>
+  </div>
+
+</div><!-- /#app -->
+
+<script>
+const { createApp, ref, computed, onMounted } = Vue;
+const API = '';
+
+createApp({
+  setup() {
+    const tab = ref('order');
+    const tabs = [
+      { key:'order', label:'📋 点餐' },
+      { key:'kitchen', label:'👨‍🍳 后厨' },
+      { key:'admin', label:'⚙️ 管理' },
+    ];
+
+    /* ============ 菜品 ============ */
+    const dishes = ref([]);
+    const categories = ref([]);
+    const activeCat = ref('');
+    const allDishes = ref([]);
+    const allCats = ref(['热菜','主食','饮品','汤品','凉菜','甜点']);
+    const filteredDishes = computed(() =>
+      activeCat.value ? dishes.value.filter(d=>d.category===activeCat.value) : dishes.value
+    );
+
+    async function loadDishes() {
+      const res = await fetch(API+'/api/dishes');
+      dishes.value = await res.json();
+    }
+    async function loadAdminDishes() {
+      const res = await fetch(API+'/api/dishes?admin=1');
+      allDishes.value = await res.json();
+    }
+    async function loadCategories() {
+      const res = await fetch(API+'/api/categories');
+      categories.value = await res.json();
+    }
+
+    /* ============ 购物车 ============ */
+    const cart = ref([]);
+    const showCart = ref(false);
+    const tableNo = ref('A1');
+    const cartTotal = computed(() => cart.value.reduce((s,i)=>s+i.price*i.quantity, 0));
+    const cartCount = computed(() => cart.value.reduce((s,i)=>s+i.quantity, 0));
+
+    function addToCart(dish) {
+      const exist = cart.value.find(i=>i.dish_id===dish.id);
+      if (exist) exist.quantity++;
+      else cart.value.push({dish_id:dish.id, name:dish.name, price:dish.price, quantity:1});
+    }
+    function changeQty(idx, delta) {
+      cart.value[idx].quantity += delta;
+      if (cart.value[idx].quantity <= 0) cart.value.splice(idx,1);
+    }
+
+    /* ============ 支付流程 ============ */
+    const payStep = ref(null);       // null | 'choose' | 'processing' | 'success'
+    const payMethod = ref('');
+    const lastOrderId = ref(0);
+    const lastTableNo = ref('');
+    const payMethodLabel = computed(() =>
+      ({wechat:'微信', alipay:'支付宝', card:'银行卡'}[payMethod.value]||'')
+    );
+
+    function goPay() {
+      if (!tableNo.value.trim()) return;
+      showCart.value = false;
+      payMethod.value = '';
+      payStep.value = 'choose';
+    }
+    function cancelPay() {
+      if (payStep.value === 'processing') return; // 支付中不可取消
+      payStep.value = null;
+    }
+    async function startPay() {
+      payStep.value = 'processing';
+      // 模拟支付处理 2~3 秒
+      await new Promise(r=>setTimeout(r, 2000 + Math.random()*1000));
+      // 提交订单到后端
+      const res = await fetch(API+'/api/orders', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({table_no:tableNo.value.trim(), items: cart.value.map(i=>({dish_id:i.dish_id, dish_name:i.name, price:i.price, quantity:i.quantity}))})
+      });
+      if (res.ok) {
+        const data = await res.json();
+        lastOrderId.value = data.order_id;
+        lastTableNo.value = tableNo.value.trim();
+        cart.value = [];
+        payStep.value = 'success';
+        // 后厨如果在看，下一次轮询就拿到新订单
+      } else {
+        payStep.value = null;
+        alert('下单失败，请重试');
+      }
+    }
+    function finishPay() {
+      payStep.value = null;
+      tableNo.value = 'A1';
+    }
+
+    /* ============ 后厨 ============ */
+    const orders = ref([]);
+    const kitchenFilter = ref('');
+    const stats = ref({pending:0, cooking:0});
+    const filteredKitchenOrders = computed(() =>
+      kitchenFilter.value ? orders.value.filter(o=>o.status===kitchenFilter.value) : orders.value
+    );
+    function statusLabel(s) { return {pending:'待处理',cooking:'制作中',done:'已完成'}[s]||s; }
+    async function loadOrders() {
+      const res = await fetch(API+'/api/orders');
+      orders.value = await res.json();
+    }
+    async function loadStats() {
+      const res = await fetch(API+'/api/stats');
+      stats.value = await res.json();
+    }
+    async function setStatus(id, status) {
+      await fetch(API+`/api/orders/${id}/status`, {
+        method:'PUT', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({status})
+      });
+      await loadOrders();
+      await loadStats();
+    }
+
+    /* ============ 管理 ============ */
+    const form = ref({name:'', price:0, category:'热菜'});
+    const editingId = ref(null);
+    function resetForm() { form.value = {name:'',price:0,category:'热菜'}; editingId.value = null; }
+    async function createDish() {
+      await fetch(API+'/api/dishes', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify(form.value)
+      });
+      resetForm(); await loadAdminDishes(); await loadDishes(); await loadCategories();
+    }
+    function editDish(d) { form.value = {name:d.name, price:d.price, category:d.category}; editingId.value = d.id; }
+    async function updateDish() {
+      await fetch(API+`/api/dishes/${editingId.value}`, {
+        method:'PUT', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify(form.value)
+      });
+      resetForm(); await loadAdminDishes(); await loadDishes(); await loadCategories();
+    }
+    async function delDish(id) {
+      await fetch(API+`/api/dishes/${id}`, {method:'DELETE'});
+      await loadAdminDishes(); await loadDishes(); await loadCategories();
+    }
+
+    /* ============ Tab 切换 ============ */
+    function switchTab(key) {
+      tab.value = key;
+      if (key === 'kitchen') { loadOrders(); loadStats(); }
+      if (key === 'admin') loadAdminDishes();
+    }
+
+    /* ============ 初始化 ============ */
+    let kitchenTimer = null;
+    onMounted(() => {
+      loadDishes(); loadCategories(); loadOrders(); loadStats(); loadAdminDishes();
+      // 后厨每5秒轮询
+      kitchenTimer = setInterval(() => {
+        if (tab.value === 'kitchen') { loadOrders(); loadStats(); }
+      }, 5000);
+    });
+
+    return {
+      tab, tabs, switchTab,
+      dishes, categories, activeCat, allDishes, allCats, filteredDishes,
+      cart, showCart, tableNo, cartTotal, cartCount, addToCart, changeQty,
+      payStep, payMethod, lastOrderId, lastTableNo, payMethodLabel, goPay, cancelPay, startPay, finishPay,
+      orders, kitchenFilter, stats, filteredKitchenOrders, statusLabel, setStatus,
+      form, editingId, resetForm, createDish, editDish, updateDish, delDish,
+    };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>
